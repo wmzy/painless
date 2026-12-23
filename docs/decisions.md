@@ -2095,3 +2095,33 @@ painless 模板之间的集成决策，逐条记录背景与决定；状态变�
   fixture 直连 dev server，chromium 项目专属收集——prod
   preview 无此挂载）钉住同端口契约，防 vite 中间件装配序
   变化类回归。
+
+## 43. CI 复绿：typescript 7.0.2 回退 6.0.3（typescript-eslint 不支持 TS 7）（2026-12-23）
+
+- **背景**：PR #10（Weekly Upgrade Smoke 的 `deps/weekly-upgrade`，
+  分支头停在 10-19）把 typescript ^6.0.3 → ^7.0.2，12-22 合入 main
+  后 CI `test (22.x)` 在 `lint:ci` 即红：`typescript-eslint does not
+  support TS 7.0.`——`typescript-eslint/dist/index.js` 模块加载期硬抛，
+  eslint 未跑起来（typecheck 步在 TS 7.0.2 下通过；e2e job 与 Deploy
+  job 绿）。
+- **定性**：无升级路径。typescript-eslint 实装 8.71.2 与 npm latest
+  8.77.0 的 peer 同为 `typescript >=4.8.4 <6.1.0`，对 TS 7.0 显式硬抛
+  （上游 issue #10940 追踪 TS ≥7.1 支持）；tools-config 0.5.0 的 peer
+  也只到 `^5.0.0 || ^6.0.0`。typescript-eslint 经 tools-config 传递
+  引入，不在本仓直接依赖里。
+- **缺口**：upgrade-smoke 的四道门禁（typecheck/test/build/size）不含
+  lint，TS 7 只炸 lint，四门全绿即开 PR。
+- **决定**：`typescript` 回到 `^6.0.3`（6.x 线 latest 即 6.0.3）。
+  lockfile 以 CI 同款 pnpm 9.15.9 重解析，diff 仅 typescript 条目：
+  20 个 `@typescript/typescript-<platform>@7.0.2` 原生二进制 optional
+  包移除 + `(typescript@7.0.2)` peer 后缀统一改名 `(typescript@6.0.3)`，
+  其余解析零漂移。
+- **移除条件**：typescript-eslint 发版 peer 含 TS 7（且 tools-config
+  peer 同步放宽）后，由周期性升级冒烟升上去。在此之前每周冒烟仍会把
+  typescript 顶到 latest——合并 `deps/weekly-upgrade` PR 前先看
+  package.json diff 的 typescript 行。（Weekly Upgrade Smoke 自 11-02
+  起 schedule run 持续 failure，与本案无关，另案。）
+- **验证**：本地复刻 CI 两 job 全绿——pnpm 9.15.9
+  `install --frozen-lockfile --lockfile-only` 退出 0；typecheck、
+  lint:ci、vitest 33 文件 393 用例、build、size 166.74 KB / 169.00 KB；
+  e2e 39 passed。
